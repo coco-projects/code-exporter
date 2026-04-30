@@ -1,1 +1,9 @@
-# code-exporter
+## usage
+
+see examples folder
+
+---
+
+## License
+
+MIT
