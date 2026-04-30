@@ -9,12 +9,11 @@
     $exporter = new AiCodeExporter();
 
     $inputPaths = [
-        realpath('/var/www/6026/coco-typesense'),
-
-        //        realpath(__DIR__ . '/../../6026/coco-typesense/examples'),
-        //        realpath(__DIR__ . '/../../6026/coco-typesense/py'),
-        //        realpath(__DIR__ . '/../../6026/coco-typesense/src'),
-        //        realpath(__DIR__ . '/../../6026/coco-typesense/composer.json'),
+//        realpath('/var/www/6026/coco-typesense'),
+        realpath('/var/www/6026/coco-typesense/examples'),
+//        realpath(__DIR__ . '/../../6026/coco-typesense/py'),
+//        realpath(__DIR__ . '/../../6026/coco-typesense/src'),
+//        realpath(__DIR__ . '/../../6026/coco-typesense/composer.json'),
     ];
 
     $options = [
@@ -128,8 +127,7 @@
          * - 如果你确实要排除它们，建议通过 excludeDirs 传绝对路径精确排除
          *
          */
-        'excludeDirs'     => [
-//            realpath('/var/www/6026/coco-typesense/vendor'),
+        'excludeDirs'     => [//            realpath('/var/www/6026/coco-typesense/vendor'),
         ],
 
         /**

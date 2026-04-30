@@ -36,19 +36,83 @@
             '.mypy_cache',
             '.tox',
         ];
-        
+
+        /**
+         * 不传 excludeExtensions 时自动生效的默认排除文件后缀
+         */
+        protected array $defaultAutoExcludeExtensions = [
+            '.log',
+            '.ttf',
+            '.otf',
+            '.woff',
+            '.woff2',
+            '.eot',
+            '.png',
+            '.jpg',
+            '.jpeg',
+            '.gif',
+            '.bmp',
+            '.webp',
+            '.ico',
+            '.pdf',
+            '.zip',
+            '.gz',
+            '.tar',
+            '.rar',
+            '.7z',
+            '.mp3',
+            '.mp4',
+            '.avi',
+            '.mov',
+            '.exe',
+            '.dll',
+            '.so',
+            '.bin',
+            '.class',
+            '.pyc',
+            '.pyo',
+            '.db',
+            '.sqlite',
+            '.sqlite3',
+        ];
+
+        /**
+         * 不传 excludeFileNames 时自动生效的默认排除文件名
+         */
+        protected array $defaultAutoExcludeFileNames = [
+            'composer.lock',
+            'package-lock.json',
+            'yarn.lock',
+            'pnpm-lock.yaml',
+            'bun.lockb',
+            '.ds_store',
+            'thumbs.db',
+        ];
+
+        /**
+         * 不传 excludePatterns 时自动生效的默认排除模式
+         */
+        protected array $defaultAutoExcludePatterns = [
+            '*.min.js',
+            '*.min.css',
+            '*.map',
+        ];
+
         /**
          * 默认配置
          */
         protected array $defaultOptions = [
-            'maxLinesPerFile' => 5000,
-            'outputDir'       => './code',
-            'extensions'      => [
+            'maxLinesPerFile'   => 5000,
+            'outputDir'         => './code',
+            'extensions'        => [
                 '.php',
                 '.inc',
             ],
-
-            'excludeDirs' => [],
+            'excludeExtensions' => [],
+            'excludeDirs'       => [],
+            'excludeFiles'      => [],
+            'excludeFileNames'  => [],
+            'excludePatterns'   => [],
 
             'compress' => [
                 'enabled'                 => false,
@@ -70,11 +134,6 @@
         /**
          * 主入口
          *
-         * 目标场景就是导出给 AI：
-         * - 非压缩文件：统一换行，作为 normalized
-         * - 压缩文件：统一换行 + 去掉每行前导空白 + 多空白行压成一个空白行
-         * - 压缩范围硬编码限定为 PHP / JS 系代码，避免误伤 Python 等缩进敏感语言
-         *
          * @param array $inputPaths
          * @param array $options
          *
@@ -86,24 +145,33 @@
 
             $outputDir = $this->prepareOutputDir($config['outputDir']);
 
-            $normalizedInputPaths  = $this->normalizeInputPaths($inputPaths);
-            $normalizedExcludeDirs = $this->normalizeExcludeDirs($config['excludeDirs']);
+            $normalizedInputPaths        = $this->normalizeInputPaths($inputPaths);
+            $normalizedExcludeDirs       = $this->normalizeExcludeDirs($config['excludeDirs']);
+            $normalizedExcludeFiles      = $this->normalizeExcludeFiles($config['excludeFiles']);
+            $normalizedExcludeExtensions = $config['excludeExtensions'];
+            $normalizedExcludeFileNames  = $config['excludeFileNames'];
+            $normalizedExcludePatterns   = $config['excludePatterns'];
 
             $scanStats = [
-                'inputPathCount'           => count($inputPaths),
-                'normalizedInputPathCount' => count($normalizedInputPaths),
-                'visitedFileCount'         => 0,
-                'matchedFileCount'         => 0,
-                'excludedByDirCount'       => 0,
-                'excludedByExtensionCount' => 0,
-                'missingInputPathCount'    => 0,
-                'duplicateFileCount'       => 0,
+                'inputPathCount'                  => count($inputPaths),
+                'normalizedInputPathCount'        => count($normalizedInputPaths),
+                'visitedFileCount'                => 0,
+                'matchedFileCount'                => 0,
+                'excludedByDirCount'              => 0,
+                'excludedByFileCount'             => 0,
+                'excludedByFileNameCount'         => 0,
+                'excludedByPatternCount'          => 0,
+                'excludedByExtensionCount'        => 0,
+                'excludedByExcludeExtensionCount' => 0,
+                'missingInputPathCount'           => 0,
+                'duplicateFileCount'              => 0,
             ];
 
             $warnings = [
-                'missingInputPaths'  => [],
-                'invalidExcludeDirs' => $normalizedExcludeDirs['invalid'],
-                'unreadableFiles'    => [],
+                'missingInputPaths'   => [],
+                'invalidExcludeDirs'  => $normalizedExcludeDirs['invalid'],
+                'invalidExcludeFiles' => $normalizedExcludeFiles['invalid'],
+                'unreadableFiles'     => [],
             ];
 
             $allFiles = [];
@@ -138,7 +206,18 @@
                 {
                     $scanStats['visitedFileCount']++;
 
-                    $this->collectFile($realPath, $config, $normalizedExcludeDirs['valid'], $allFiles, $seen, $scanStats);
+                    $this->collectFile(
+                        $realPath,
+                        $config,
+                        $normalizedExcludeDirs['valid'],
+                        $normalizedExcludeFiles['valid'],
+                        $normalizedExcludeExtensions,
+                        $normalizedExcludeFileNames,
+                        $normalizedExcludePatterns,
+                        $allFiles,
+                        $seen,
+                        $scanStats
+                    );
 
                     continue;
                 }
@@ -156,7 +235,18 @@
 
                         $scanStats['visitedFileCount']++;
 
-                        $this->collectFile($fileInfo->getPathname(), $config, $normalizedExcludeDirs['valid'], $allFiles, $seen, $scanStats);
+                        $this->collectFile(
+                            $fileInfo->getPathname(),
+                            $config,
+                            $normalizedExcludeDirs['valid'],
+                            $normalizedExcludeFiles['valid'],
+                            $normalizedExcludeExtensions,
+                            $normalizedExcludeFileNames,
+                            $normalizedExcludePatterns,
+                            $allFiles,
+                            $seen,
+                            $scanStats
+                        );
                     }
                 }
             }
@@ -270,8 +360,12 @@
                 throw new InvalidArgumentException('outputDir 不能为空');
             }
 
-            $config['extensions']  = $this->normalizeExtensions($config['extensions']);
-            $config['excludeDirs'] = is_array($config['excludeDirs']) ? $config['excludeDirs'] : [];
+            $config['extensions']        = $this->normalizeExtensions($config['extensions']);
+            $config['excludeExtensions'] = $this->normalizeExcludeExtensions($config['excludeExtensions'] ?? []);
+            $config['excludeDirs']       = is_array($config['excludeDirs']) ? $config['excludeDirs'] : [];
+            $config['excludeFiles']      = is_array($config['excludeFiles']) ? $config['excludeFiles'] : [];
+            $config['excludeFileNames']  = $this->normalizeFileNames($config['excludeFileNames'] ?? []);
+            $config['excludePatterns']   = $this->normalizePatterns($config['excludePatterns'] ?? []);
 
             if (!isset($config['compress']) || !is_array($config['compress']))
             {
@@ -282,10 +376,7 @@
             $config['compress']['removeLeadingWhitespace'] = !empty($config['compress']['removeLeadingWhitespace']);
             $config['compress']['collapseBlankLines']      = !empty($config['compress']['collapseBlankLines']);
             $config['compress']['extensions']              = $this->normalizeExtensions($config['compress']['extensions']);
-
-            // 硬限制：只允许对这些扩展名启用“去前导空白 + 空白行压缩”
-            // 避免误伤 Python 等缩进敏感语言
-            $config['compress']['extensions'] = $this->restrictCompressExtensions($config['compress']['extensions']);
+            $config['compress']['extensions']              = $this->restrictCompressExtensions($config['compress']['extensions']);
 
             if (!isset($config['output']) || !is_array($config['output']))
             {
@@ -306,9 +397,6 @@
 
         /**
          * 压缩扩展名硬限制
-         *
-         * 只允许对以下扩展名做“去前导空白”
-         * 这是为了导出给 AI，直接硬编码，避免误处理缩进敏感语言。
          *
          * @param array|string $extensions
          *
@@ -403,6 +491,119 @@
         }
 
         /**
+         * 标准化排除扩展名
+         *
+         * @param mixed $extensions
+         *
+         * @return array
+         */
+        protected function normalizeExcludeExtensions($extensions): array
+        {
+            if ($extensions === null || $extensions === '')
+            {
+                return [];
+            }
+
+            if (!is_array($extensions))
+            {
+                throw new InvalidArgumentException('excludeExtensions 必须是数组');
+            }
+
+            $result = [];
+
+            foreach ($extensions as $extension)
+            {
+                $extension = strtolower(trim((string)$extension));
+
+                if ($extension === '')
+                {
+                    continue;
+                }
+
+                if ($extension[0] !== '.')
+                {
+                    $extension = '.' . $extension;
+                }
+
+                $result[$extension] = true;
+            }
+
+            return array_keys($result);
+        }
+
+        /**
+         * 标准化文件名列表
+         *
+         * @param mixed $fileNames
+         *
+         * @return array
+         */
+        protected function normalizeFileNames($fileNames): array
+        {
+            if ($fileNames === null || $fileNames === '')
+            {
+                return [];
+            }
+
+            if (!is_array($fileNames))
+            {
+                throw new InvalidArgumentException('excludeFileNames 必须是数组');
+            }
+
+            $result = [];
+
+            foreach ($fileNames as $fileName)
+            {
+                $fileName = trim((string)$fileName);
+
+                if ($fileName === '')
+                {
+                    continue;
+                }
+
+                $result[strtolower($fileName)] = true;
+            }
+
+            return array_keys($result);
+        }
+
+        /**
+         * 标准化模式列表
+         *
+         * @param mixed $patterns
+         *
+         * @return array
+         */
+        protected function normalizePatterns($patterns): array
+        {
+            if ($patterns === null || $patterns === '')
+            {
+                return [];
+            }
+
+            if (!is_array($patterns))
+            {
+                throw new InvalidArgumentException('excludePatterns 必须是数组');
+            }
+
+            $result = [];
+
+            foreach ($patterns as $pattern)
+            {
+                $pattern = trim((string)$pattern);
+
+                if ($pattern === '')
+                {
+                    continue;
+                }
+
+                $result[$pattern] = true;
+            }
+
+            return array_keys($result);
+        }
+
+        /**
          * 规范化输入路径
          *
          * @param array $inputPaths
@@ -468,6 +669,47 @@
         }
 
         /**
+         * 标准化排除文件
+         *
+         * @param array $excludeFiles
+         *
+         * @return array
+         */
+        protected function normalizeExcludeFiles(array $excludeFiles): array
+        {
+            $valid   = [];
+            $invalid = [];
+
+            foreach ($excludeFiles as $file)
+            {
+                if (!is_string($file) || trim($file) === '')
+                {
+                    continue;
+                }
+
+                if (!file_exists($file) || !is_file($file))
+                {
+                    $invalid[] = $file;
+                    continue;
+                }
+
+                $realFile = realpath($file);
+                if ($realFile === false)
+                {
+                    $invalid[] = $file;
+                    continue;
+                }
+
+                $valid[$this->normalizePath($realFile)] = true;
+            }
+
+            return [
+                'valid'   => array_keys($valid),
+                'invalid' => $invalid,
+            ];
+        }
+
+        /**
          * 准备输出目录
          *
          * @param string $outputDir
@@ -503,13 +745,28 @@
          * @param string $filePath
          * @param array  $config
          * @param array  $excludeDirs
+         * @param array  $excludeFiles
+         * @param array  $excludeExtensions
+         * @param array  $excludeFileNames
+         * @param array  $excludePatterns
          * @param array  $allFiles
          * @param array  $seen
          * @param array  $scanStats
          *
          * @return void
          */
-        protected function collectFile(string $filePath, array $config, array $excludeDirs, array &$allFiles, array &$seen, array &$scanStats): void
+        protected function collectFile(
+            string $filePath,
+            array $config,
+            array $excludeDirs,
+            array $excludeFiles,
+            array $excludeExtensions,
+            array $excludeFileNames,
+            array $excludePatterns,
+            array &$allFiles,
+            array &$seen,
+            array &$scanStats
+        ): void
         {
             $realPath = realpath($filePath);
 
@@ -534,6 +791,34 @@
                 return;
             }
 
+            if ($this->isExcludedFile($normalizedPath, $excludeFiles))
+            {
+                $scanStats['excludedByFileCount']++;
+
+                return;
+            }
+
+            if ($this->isExcludedByFileName($normalizedPath, $excludeFileNames) || $this->isAutoExcludedByFileName($normalizedPath))
+            {
+                $scanStats['excludedByFileNameCount']++;
+
+                return;
+            }
+
+            if ($this->isExcludedByPattern($normalizedPath, $excludePatterns) || $this->isAutoExcludedByPattern($normalizedPath))
+            {
+                $scanStats['excludedByPatternCount']++;
+
+                return;
+            }
+
+            if ($this->isExcludedByExtensions($normalizedPath, $excludeExtensions) || $this->isAutoExcludedByExtension($normalizedPath))
+            {
+                $scanStats['excludedByExcludeExtensionCount']++;
+
+                return;
+            }
+
             if (!$this->matchesExtensions($normalizedPath, $config['extensions']))
             {
                 $scanStats['excludedByExtensionCount']++;
@@ -552,15 +837,6 @@
 
         /**
          * 构建处理后的文件信息
-         *
-         * 统一定义：
-         * - raw：原样，不处理
-         * - normalized：仅统一换行符为 \n
-         * - compressed：统一换行 + 去每行前导空白 + 多空白行压成一个
-         *
-         * 当前工具场景就是导出给 AI，因此：
-         * - 非压缩文件默认也做 normalized
-         * - 不保留完全 raw 文本
          *
          * @param array $fileMeta
          * @param array $config
@@ -635,11 +911,6 @@
 
         /**
          * 压缩内容
-         *
-         * 规则：
-         * 1. 统一换行符为 \n
-         * 2. 去除每行前导空白（仅空格和 tab）
-         * 3. 多个连续空白行压缩为一个空白行
          *
          * @param string $content
          * @param array  $config
@@ -895,8 +1166,6 @@
         /**
          * 头部自身固定包装行估算
          *
-         * 这里只返回 group header 本身固定的行数说明用，不含每个文件块的包装行。
-         *
          * @return int
          */
         protected function estimateHeaderWrapperLineCount(): int
@@ -935,6 +1204,21 @@
         }
 
         /**
+         * 判断是否命中排除文件
+         *
+         * @param string $path
+         * @param array  $excludeFiles
+         *
+         * @return bool
+         */
+        protected function isExcludedFile(string $path, array $excludeFiles): bool
+        {
+            $normalizedPath = $this->normalizePath($path);
+
+            return in_array($normalizedPath, $excludeFiles, true);
+        }
+
+        /**
          * 默认自动排除目录名判断
          *
          * @param string $path
@@ -961,6 +1245,127 @@
             }
 
             return false;
+        }
+
+        /**
+         * 判断文件是否命中排除扩展名
+         *
+         * @param string $filePath
+         * @param array  $excludeExtensions
+         *
+         * @return bool
+         */
+        protected function isExcludedByExtensions(string $filePath, array $excludeExtensions): bool
+        {
+            if (empty($excludeExtensions))
+            {
+                return false;
+            }
+
+            $extension = $this->getExtension($filePath);
+
+            return in_array($extension, $excludeExtensions, true);
+        }
+
+        /**
+         * 默认自动排除扩展名判断
+         *
+         * @param string $path
+         *
+         * @return bool
+         */
+        protected function isAutoExcludedByExtension(string $path): bool
+        {
+            $extension = $this->getExtension($path);
+
+            if ($extension === '')
+            {
+                return false;
+            }
+
+            return in_array($extension, $this->defaultAutoExcludeExtensions, true);
+        }
+
+        /**
+         * 判断是否命中文件名排除
+         *
+         * @param string $path
+         * @param array  $excludeFileNames
+         *
+         * @return bool
+         */
+        protected function isExcludedByFileName(string $path, array $excludeFileNames): bool
+        {
+            if (empty($excludeFileNames))
+            {
+                return false;
+            }
+
+            $fileName = strtolower(basename($path));
+
+            return in_array($fileName, $excludeFileNames, true);
+        }
+
+        /**
+         * 默认自动排除文件名判断
+         *
+         * @param string $path
+         *
+         * @return bool
+         */
+        protected function isAutoExcludedByFileName(string $path): bool
+        {
+            $fileName = strtolower(basename($path));
+
+            return in_array($fileName, $this->defaultAutoExcludeFileNames, true);
+        }
+
+        /**
+         * 判断是否命中模式排除
+         *
+         * 说明：
+         * - 同时对 basename(path) 和完整 normalized path 做匹配
+         * - 例如：
+         *   - *.min.js
+         *   - *.map
+         *   - /var/www/project/storage/*.log
+         *
+         * @param string $path
+         * @param array  $patterns
+         *
+         * @return bool
+         */
+        protected function isExcludedByPattern(string $path, array $patterns): bool
+        {
+            if (empty($patterns))
+            {
+                return false;
+            }
+
+            $normalizedPath = $this->normalizePath($path);
+            $baseName       = basename($normalizedPath);
+
+            foreach ($patterns as $pattern)
+            {
+                if (fnmatch($pattern, $baseName) || fnmatch($pattern, $normalizedPath))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /**
+         * 默认自动排除模式判断
+         *
+         * @param string $path
+         *
+         * @return bool
+         */
+        protected function isAutoExcludedByPattern(string $path): bool
+        {
+            return $this->isExcludedByPattern($path, $this->defaultAutoExcludePatterns);
         }
 
         /**
