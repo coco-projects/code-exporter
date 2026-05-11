@@ -83,6 +83,7 @@
             'composer.lock',
             'package-lock.json',
             'yarn.lock',
+            'favicon.ico',
             'pnpm-lock.yaml',
             'bun.lockb',
             '.ds_store',

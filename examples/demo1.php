@@ -9,23 +9,23 @@
     $exporter = new AiCodeExporter();
 
     $inputPaths = [
-        '/var/www/6029',
-        // '/var/www/6029/src',
-        // '/var/www/6029/config',
-        // '/var/www/6029/routes',
-        // '/var/www/6029/composer.json',
+        '/var/www/6112',
+        // '/var/www/6112/src',
+        // '/var/www/6112/config',
+        // '/var/www/6112/routes',
+        // '/var/www/6112/composer.json',
     ];
 
     $options = [
         /**
          * 每个导出文件最多承载多少“处理后的正文代码行数”
          */
-        'maxLinesPerFile'   => 8000,
+        'maxLinesPerFile'   => 10000,
 
         /**
          * 输出目录
          */
-        'outputDir'         => './redis_ui_code',
+        'outputDir'         => './memcached_ui_code',
 
         /**
          * 允许导出的文件类型
@@ -91,7 +91,7 @@
          * 建议传绝对路径
          */
         'excludeDirs'       => array_values(array_filter([
-            realpath('/var/www/6029/vendor'),
+            //            realpath('/var/www/6112/vendor'),
         ])),
 
         /**
@@ -100,11 +100,7 @@
          * 建议传绝对路径
          */
         'excludeFiles'      => array_values(array_filter([
-            realpath('/var/www/6029/composer.lock'),
-            realpath('/var/www/6029/package-lock.json'),
-            realpath('/var/www/6029/yarn.lock'),
-            realpath('/var/www/6029/storage/logs/laravel.log'),
-            realpath('/var/www/6029/public/favicon.ico'),
+            //            realpath('/var/www/6112/composer.lock'),
         ])),
 
         /**
@@ -118,6 +114,7 @@
             'yarn.lock',
             'pnpm-lock.yaml',
             'bun.lockb',
+            'favicon.ico',
             '.DS_Store',
             'Thumbs.db',
         ],
@@ -130,7 +127,7 @@
          * - '*.map'
          * - '*.log'
          * - '*a/storage/*.log'
-         * - '/var/www/6029/storage/*.log'
+         * - '/var/www/6112/storage/*.log'
          */
 
         'excludePatterns' => [
@@ -169,7 +166,7 @@
          * 输出文件格式相关配置
          */
         'output'          => [
-            'addHeaderMeta' => true,
+            'addHeaderMeta' => false,
             'filePrefix'    => 'code',
             'fileExtension' => '.txt',
         ],
