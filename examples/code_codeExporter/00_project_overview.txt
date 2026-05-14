@@ -1,0 +1,60 @@
+AI Project Overview
+generated_at: 2026-05-14 17:24:03
+input_paths:
+  - /var/www/6026/coco-codeExporter
+output_dir: /var/www/6026/coco-codeExporter/examples/code_codeExporter
+bundle_count: 1
+max_bundle_bytes: 524288
+risk_summary:
+  - high_risk_directory_hits: 0
+  - auto_excluded_by_signature: 1
+  - auto_excluded: vendor [composer_vendor_detected]
+scan_stats:
+  - inputPathCount: 1
+  - visitedFileCount: 3402
+  - matchedFileCount: 17
+  - excludedByDirCount: 0
+  - excludedBySignatureCount: 1
+  - duplicateFileCount: 0
+  - missingInputPathCount: 0
+  - highRiskDirectoryHitCount: 0
+  - acceptedFileCount: 14
+  - excludedFileCount: 3
+  - forceIncludedCount: 0
+  - excludedByFileCount: 0
+  - excludedByFileNameCount: 1
+  - excludedByPatternCount: 0
+  - excludedByPathFragmentCount: 1
+  - excludedByAllowedExtensionCount: 1
+  - excludedByBlockedExtensionCount: 0
+  - excludedBySuffixCount: 0
+  - excludedByBinaryDetectionCount: 0
+  - excludedBySizeCount: 0
+  - excludedByTranslationCount: 0
+  - excludedByRegexCount: 0
+  - excludedByDirNameCount: 0
+  - processedFileCount: 14
+  - rawFileCount: 0
+  - normalizedOnlyFileCount: 2
+  - compactedFileCount: 12
+  - transformedFileCount: 14
+  - originalBytesTotal: 204003
+  - processedBytesTotal: 131372
+  - savedBytesTotal: 72631
+  - writtenBundleCount: 1
+  - clusterCount: 4
+warnings:
+  - missingInputPaths: 0
+  - invalidExcludeDirs: 0
+  - invalidExcludeFiles: 0
+  - unreadableFiles: 0
+  - skippedBinaryFiles: 0
+  - skippedLargeFiles: 0
+  - invalidIncludeRegexs: 0
+  - invalidExcludeRegexs: 0
+  - oversizedBlocks: 0
+manifest_meta:
+  - allowedExtensions: .php, .inc, .py, .pyi, .go, .java, .kt, .kts, .groovy, .scala, .c, .h, .cpp, .cxx, .cc, .hpp, .hh, .hxx, .rs, .cs, .swift, .rb, .js, .ts, .jsx, .tsx, .vue, .css, .less, .scss, .sass, .json, .json5, .md, .txt, .yml, .yaml, .xml, .html, .htm, .twig, .ini, .rst, .toml, .cfg, .conf, .properties, .sh, .bash, .zsh, .ps1, .bat, .cmd
+  - allowedSpecialFileNames: dockerfile, makefile, procfile
+  - leadingWhitespaceSafeExtensions: .php, .inc, .go, .java, .kt, .kts, .groovy, .scala, .c, .h, .cpp, .cxx, .cc, .hpp, .hh, .hxx, .rs, .cs, .swift, .rb, .js, .ts, .jsx, .tsx, .vue, .css, .less, .scss, .sass, .html, .htm, .twig
+  - compactibleExtensions: .php, .inc, .py, .pyi, .go, .java, .kt, .kts, .groovy, .scala, .c, .h, .cpp, .cxx, .cc, .hpp, .hh, .hxx, .rs, .cs, .swift, .rb, .js, .ts, .jsx, .tsx, .vue, .css, .less, .scss, .sass, .html, .htm, .twig, .yml, .yaml, .json, .json5, .xml, .ini, .toml, .cfg, .conf, .properties, .sh, .bash, .zsh, .ps1, .bat, .cmd

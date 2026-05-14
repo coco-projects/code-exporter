@@ -1,0 +1,3 @@
+/var/www/6026/coco-codeExporter/LICENSE
+/var/www/6026/coco-codeExporter/phpunit.xml
+/var/www/6026/coco-codeExporter/tests/Unit/Test.php

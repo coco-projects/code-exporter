@@ -1,0 +1,453 @@
+{
+    "riskSummary": {
+        "highRiskDirectoryHits": [],
+        "autoExcludedByDirectorySignature": [
+            {
+                "dirName": "vendor",
+                "path": "vendor",
+                "signature": "composer_vendor_detected",
+                "matchedIndicators": [
+                    "autoload.php",
+                    "composer/"
+                ]
+            }
+        ],
+        "selectionSummary": {
+            "acceptedFileCount": 14,
+            "excludedFileCount": 3,
+            "forceIncludedCount": 0,
+            "forceIncludedOverrideExcludeCount": 0
+        },
+        "selectionDetails": {
+            "acceptedFilesListFile": "/var/www/6026/coco-codeExporter/examples/code_codeExporter/accepted_files.txt",
+            "excludedFilesListFile": "/var/www/6026/coco-codeExporter/examples/code_codeExporter/excluded_files.txt",
+            "acceptedFileDetails": [
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/composer.json",
+                    "relativePath": "composer.json",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/examples/demo1.php",
+                    "relativePath": "examples/demo1.php",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/examples/demo2.php",
+                    "relativePath": "examples/demo2.php",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/examples/demo3.php",
+                    "relativePath": "examples/demo3.php",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/examples/demo4.php",
+                    "relativePath": "examples/demo4.php",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/examples/demo5.php",
+                    "relativePath": "examples/demo5.php",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/examples/demo6.php",
+                    "relativePath": "examples/demo6.php",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/README.md",
+                    "relativePath": "README.md",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/src/AiCodeExporter.php",
+                    "relativePath": "src/AiCodeExporter.php",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/src/BundleWriter.php",
+                    "relativePath": "src/BundleWriter.php",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/src/ExportContentProcessor.php",
+                    "relativePath": "src/ExportContentProcessor.php",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/src/ExportRuleSet.php",
+                    "relativePath": "src/ExportRuleSet.php",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/src/FileSelectionDecider.php",
+                    "relativePath": "src/FileSelectionDecider.php",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/src/ProjectFileScanner.php",
+                    "relativePath": "src/ProjectFileScanner.php",
+                    "forceIncluded": false,
+                    "includePattern": null,
+                    "overrideExclude": false,
+                    "matchedExcludedReason": null
+                }
+            ],
+            "excludedFileDetails": [
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/LICENSE",
+                    "relativePath": "LICENSE",
+                    "reason": "excludedByAllowedExtension",
+                    "rule": "allowedExtensions"
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/phpunit.xml",
+                    "relativePath": "phpunit.xml",
+                    "reason": "excludedByFileName",
+                    "rule": "phpunit.xml"
+                },
+                {
+                    "absolutePath": "/var/www/6026/coco-codeExporter/tests/Unit/Test.php",
+                    "relativePath": "tests/Unit/Test.php",
+                    "reason": "excludedByPathFragment",
+                    "rule": "/tests/unit/"
+                }
+            ]
+        },
+        "excludedByReason": {
+            "excludedByFileCount": 0,
+            "excludedByFileNameCount": 1,
+            "excludedByPatternCount": 0,
+            "excludedByPathFragmentCount": 1,
+            "excludedByAllowedExtensionCount": 1,
+            "excludedByBlockedExtensionCount": 0,
+            "excludedBySuffixCount": 0,
+            "excludedByBinaryDetectionCount": 0,
+            "excludedBySizeCount": 0,
+            "excludedByTranslationCount": 0,
+            "excludedByRegexCount": 0,
+            "excludedByDirCount": 0,
+            "excludedByDirNameCount": 0
+        },
+        "includeMatchSummary": [],
+        "excludeMatchSummary": {
+            "excludePathFragments": [
+                {
+                    "rule": "/tests/unit/",
+                    "matchedCount": 1
+                }
+            ],
+            "excludeRegexs": []
+        }
+    },
+    "generatedAt": "2026-05-14 17:24:03",
+    "inputPaths": [
+        "/var/www/6026/coco-codeExporter"
+    ],
+    "outputDir": "/var/www/6026/coco-codeExporter/examples/code_codeExporter",
+    "maxBundleBytes": 524288,
+    "maxSourceFileBytes": 2097152,
+    "scanAllFiles": false,
+    "textFilesOnly": true,
+    "detectBinaryFiles": true,
+    "excludeSensitiveFiles": true,
+    "compactionEnabled": true,
+    "compactionRemoveLeadingWhitespace": true,
+    "compactionCollapseBlankLines": true,
+    "keepOnlyPrimaryTranslations": true,
+    "primaryTranslations": [
+        "en",
+        "en_us",
+        "en-us",
+        "zh",
+        "zh_cn",
+        "zh-cn",
+        "zh_hans",
+        "zh-hans",
+        "zh_tw",
+        "zh-tw"
+    ],
+    "allowedExtensions": [
+        ".php",
+        ".inc",
+        ".py",
+        ".pyi",
+        ".go",
+        ".java",
+        ".kt",
+        ".kts",
+        ".groovy",
+        ".scala",
+        ".c",
+        ".h",
+        ".cpp",
+        ".cxx",
+        ".cc",
+        ".hpp",
+        ".hh",
+        ".hxx",
+        ".rs",
+        ".cs",
+        ".swift",
+        ".rb",
+        ".js",
+        ".ts",
+        ".jsx",
+        ".tsx",
+        ".vue",
+        ".css",
+        ".less",
+        ".scss",
+        ".sass",
+        ".json",
+        ".json5",
+        ".md",
+        ".txt",
+        ".yml",
+        ".yaml",
+        ".xml",
+        ".html",
+        ".htm",
+        ".twig",
+        ".ini",
+        ".rst",
+        ".toml",
+        ".cfg",
+        ".conf",
+        ".properties",
+        ".sh",
+        ".bash",
+        ".zsh",
+        ".ps1",
+        ".bat",
+        ".cmd"
+    ],
+    "allowedSpecialFileNames": [
+        "dockerfile",
+        "makefile",
+        "procfile"
+    ],
+    "compactibleExtensions": [
+        ".php",
+        ".inc",
+        ".py",
+        ".pyi",
+        ".go",
+        ".java",
+        ".kt",
+        ".kts",
+        ".groovy",
+        ".scala",
+        ".c",
+        ".h",
+        ".cpp",
+        ".cxx",
+        ".cc",
+        ".hpp",
+        ".hh",
+        ".hxx",
+        ".rs",
+        ".cs",
+        ".swift",
+        ".rb",
+        ".js",
+        ".ts",
+        ".jsx",
+        ".tsx",
+        ".vue",
+        ".css",
+        ".less",
+        ".scss",
+        ".sass",
+        ".html",
+        ".htm",
+        ".twig",
+        ".yml",
+        ".yaml",
+        ".json",
+        ".json5",
+        ".xml",
+        ".ini",
+        ".toml",
+        ".cfg",
+        ".conf",
+        ".properties",
+        ".sh",
+        ".bash",
+        ".zsh",
+        ".ps1",
+        ".bat",
+        ".cmd"
+    ],
+    "leadingWhitespaceSafeExtensions": [
+        ".php",
+        ".inc",
+        ".go",
+        ".java",
+        ".kt",
+        ".kts",
+        ".groovy",
+        ".scala",
+        ".c",
+        ".h",
+        ".cpp",
+        ".cxx",
+        ".cc",
+        ".hpp",
+        ".hh",
+        ".hxx",
+        ".rs",
+        ".cs",
+        ".swift",
+        ".rb",
+        ".js",
+        ".ts",
+        ".jsx",
+        ".tsx",
+        ".vue",
+        ".css",
+        ".less",
+        ".scss",
+        ".sass",
+        ".html",
+        ".htm",
+        ".twig"
+    ],
+    "excludeExtensions": [],
+    "excludeSuffixes": [],
+    "excludeDirNames": [],
+    "excludeFileNames": [
+        "phpunit.xml"
+    ],
+    "excludePatterns": [],
+    "excludePathFragments": [
+        "/tests/unit/"
+    ],
+    "includeRegexs": [],
+    "excludeRegexs": [],
+    "bundleCount": 1,
+    "scanStats": {
+        "inputPathCount": 1,
+        "visitedFileCount": 3402,
+        "matchedFileCount": 17,
+        "excludedByDirCount": 0,
+        "excludedBySignatureCount": 1,
+        "duplicateFileCount": 0,
+        "missingInputPathCount": 0,
+        "highRiskDirectoryHitCount": 0,
+        "acceptedFileCount": 14,
+        "excludedFileCount": 3,
+        "forceIncludedCount": 0,
+        "excludedByFileCount": 0,
+        "excludedByFileNameCount": 1,
+        "excludedByPatternCount": 0,
+        "excludedByPathFragmentCount": 1,
+        "excludedByAllowedExtensionCount": 1,
+        "excludedByBlockedExtensionCount": 0,
+        "excludedBySuffixCount": 0,
+        "excludedByBinaryDetectionCount": 0,
+        "excludedBySizeCount": 0,
+        "excludedByTranslationCount": 0,
+        "excludedByRegexCount": 0,
+        "excludedByDirNameCount": 0,
+        "processedFileCount": 14,
+        "rawFileCount": 0,
+        "normalizedOnlyFileCount": 2,
+        "compactedFileCount": 12,
+        "transformedFileCount": 14,
+        "originalBytesTotal": 204003,
+        "processedBytesTotal": 131372,
+        "savedBytesTotal": 72631,
+        "writtenBundleCount": 1,
+        "clusterCount": 4
+    },
+    "warnings": {
+        "missingInputPaths": [],
+        "invalidExcludeDirs": [],
+        "invalidExcludeFiles": [],
+        "unreadableFiles": [],
+        "skippedBinaryFiles": [],
+        "skippedLargeFiles": [],
+        "invalidIncludeRegexs": [],
+        "invalidExcludeRegexs": [],
+        "oversizedBlocks": []
+    },
+    "groups": [
+        {
+            "file": "/var/www/6026/coco-codeExporter/examples/code_codeExporter/__bundle_1.txt",
+            "sourceFiles": [
+                "composer.json",
+                "README.md",
+                "src/AiCodeExporter.php",
+                "src/BundleWriter.php",
+                "src/ExportContentProcessor.php",
+                "src/ExportRuleSet.php",
+                "src/FileSelectionDecider.php",
+                "src/ProjectFileScanner.php",
+                "examples/demo1.php",
+                "examples/demo2.php",
+                "examples/demo3.php",
+                "examples/demo4.php",
+                "examples/demo5.php",
+                "examples/demo6.php"
+            ],
+            "sourceFileCount": 14,
+            "headerBytes": 200,
+            "contentBytes": 135677,
+            "totalBytes": 135877,
+            "maxBundleBytes": 524288,
+            "compactedFileCount": 12,
+            "normalizedOnlyCount": 2,
+            "rawFileCount": 0,
+            "transformSummary": "compacted=12, normalized_only=2, raw=0",
+            "clusterKeys": [
+                "01_entry|__root__|json",
+                "16_text|__root__|md",
+                "03_php_source|src|php",
+                "03_php_source|examples|php"
+            ]
+        }
+    ]
+}

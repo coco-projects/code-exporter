@@ -1,635 +1,960 @@
 <?php
 
+    declare(strict_types = 1);
+
     namespace Coco\codeExporter;
 
-    use FilesystemIterator;
     use InvalidArgumentException;
-    use RecursiveDirectoryIterator;
-    use RecursiveIteratorIterator;
     use RuntimeException;
 
+    /**
+     * AI 代码导出器
+     *
+     * 职责：
+     * - 提供链式配置入口
+     * - 组织规则集、扫描器、判定器、内容处理器、分包写入器
+     * - 输出统一的导出结果结构
+     */
     class AiCodeExporter
     {
-        protected const TRANSFORM_MODE_RAW        = 'raw';
-        protected const TRANSFORM_MODE_NORMALIZED = 'normalized';
-        protected const TRANSFORM_MODE_COMPRESSED = 'compressed';
+        /**
+         * 是否记录扫描阶段每个 accepted 文件的调试日志。
+         */
+        protected bool $debugLogAcceptedScanFiles = false;
 
         /**
-         * 不传 excludeDirs 时自动生效的默认排除目录名
+         * scan.file.accepted 最多记录多少条。
+         * 仅在 debugLogAcceptedScanFiles=true 时生效。
+         */
+        protected int $debugLogAcceptedScanFilesLimit = 100;
+
+        /**
+         * 是否启用调试日志。
+         */
+        protected bool $debugEnabled = false;
+
+        /**
+         * 调试日志文件路径。
+         */
+        protected ?string $debugLogFile = null;
+
+        /**
+         * 输入路径集合。
+         */
+        protected array $inputPaths = [];
+
+        /**
+         * 输出目录。
+         */
+        protected string $outputDir = './code';
+
+        /**
+         * 单个 bundle 最大字节数。
+         */
+        protected int $maxBundleBytes = 524288;
+
+        /**
+         * 单个源文件最大字节数。
+         */
+        protected int $maxSourceFileBytes = 2097152;
+
+        /**
+         * 二进制检测采样字节数。
+         */
+        protected int $binarySampleBytes = 8192;
+
+        /**
+         * 导出文件名前缀。
+         */
+        protected string $bundleFilePrefix = '__bundle_';
+
+        /**
+         * 导出文件扩展名。
+         */
+        protected string $bundleFileExtension = '.txt';
+
+        /**
+         * 是否扫描所有文件。
+         */
+        protected bool $scanAllFiles = false;
+
+        /**
+         * 是否仅保留文本文件。
+         */
+        protected bool $textFilesOnly = true;
+
+        /**
+         * 是否启用二进制检测。
+         */
+        protected bool $detectBinaryFiles = true;
+
+        /**
+         * 是否跳过大文件。
+         */
+        protected bool $skipLargeFiles = true;
+
+        /**
+         * 是否排除敏感文件。
+         */
+        protected bool $excludeSensitiveFiles = true;
+
+        /**
+         * 是否启用瘦身。
+         */
+        protected bool $compactionEnabled = true;
+
+        /**
+         * 是否允许移除前导空白。
+         */
+        protected bool $compactionRemoveLeadingWhitespace = true;
+
+        /**
+         * 是否允许合并连续空白行。
+         */
+        protected bool $compactionCollapseBlankLines = true;
+
+        /**
+         * 用户指定排除目录路径。
+         */
+        protected array $excludeDirs = [];
+
+        /**
+         * 用户指定排除文件路径。
+         */
+        protected array $excludeFiles = [];
+
+        /**
+         * 规则集。
+         */
+        protected ExportRuleSet $ruleSet;
+
+        /**
+         * 构造方法。
+         */
+        public function __construct()
+        {
+            $this->ruleSet = new ExportRuleSet();
+        }
+
+
+        public function debugAcceptedScanFiles(bool $enabled = true, int $limit = 100): static
+        {
+            if ($limit <= 0)
+            {
+                throw new InvalidArgumentException('debugAcceptedScanFiles limit 必须大于 0');
+            }
+
+            $this->debugLogAcceptedScanFiles      = $enabled;
+            $this->debugLogAcceptedScanFilesLimit = $limit;
+
+            return $this;
+        }
+
+        public function shouldDebugAcceptedScanFiles(): bool
+        {
+            return $this->debugLogAcceptedScanFiles;
+        }
+
+        public function getDebugAcceptedScanFilesLimit(): int
+        {
+            return $this->debugLogAcceptedScanFilesLimit;
+        }
+
+        /**
+         * 追加排除模式。
          *
-         * 规则：
-         * - 仅按目录名命中
-         * - 例如 /a/b/vendor、/a/b/.git、/a/b/c/__pycache__
-         * - 这里只保留“几乎可以确定不是业务源码目录”的名称
-         * - 避免像 build、dist 这种可能被业务正常使用的目录名被误排除
-         */
-        protected array $defaultAutoExcludeDirNames = [
-            'vendor',
-            'node_modules',
-            '.git',
-            '__pycache__',
-            '.idea',
-            '.vscode',
-            '.svn',
-            '.hg',
-            '.pytest_cache',
-            '.mypy_cache',
-            '.tox',
-        ];
-
-        /**
-         * 不传 excludeExtensions 时自动生效的默认排除文件后缀
-         */
-        protected array $defaultAutoExcludeExtensions = [
-            '.log',
-            '.ttf',
-            '.otf',
-            '.woff',
-            '.woff2',
-            '.eot',
-            '.png',
-            '.jpg',
-            '.jpeg',
-            '.gif',
-            '.bmp',
-            '.webp',
-            '.ico',
-            '.pdf',
-            '.zip',
-            '.gz',
-            '.tar',
-            '.rar',
-            '.7z',
-            '.mp3',
-            '.mp4',
-            '.avi',
-            '.mov',
-            '.exe',
-            '.dll',
-            '.so',
-            '.bin',
-            '.class',
-            '.pyc',
-            '.pyo',
-            '.db',
-            '.sqlite',
-            '.sqlite3',
-        ];
-
-        /**
-         * 不传 excludeFileNames 时自动生效的默认排除文件名
-         */
-        protected array $defaultAutoExcludeFileNames = [
-            'composer.lock',
-            'package-lock.json',
-            'yarn.lock',
-            'favicon.ico',
-            'pnpm-lock.yaml',
-            'bun.lockb',
-            '.ds_store',
-            'thumbs.db',
-        ];
-
-        /**
-         * 不传 excludePatterns 时自动生效的默认排除模式
-         */
-        protected array $defaultAutoExcludePatterns = [
-            '*.min.js',
-            '*.min.css',
-            '*.map',
-        ];
-
-        /**
-         * 默认配置
-         */
-        protected array $defaultOptions = [
-            'maxLinesPerFile'   => 5000,
-            'outputDir'         => './code',
-            'extensions'        => [
-                '.php',
-                '.inc',
-            ],
-            'excludeExtensions' => [],
-            'excludeDirs'       => [],
-            'excludeFiles'      => [],
-            'excludeFileNames'  => [],
-            'excludePatterns'   => [],
-
-            'compress' => [
-                'enabled'                 => false,
-                'extensions'              => [
-                    '.php',
-                    '.js',
-                ],
-                'removeLeadingWhitespace' => true,
-                'collapseBlankLines'      => true,
-            ],
-
-            'output' => [
-                'addHeaderMeta' => true,
-                'filePrefix'    => 'code',
-                'fileExtension' => '.txt',
-            ],
-        ];
-
-        /**
-         * 主入口
+         * @param array $patterns
          *
-         * @param array $inputPaths
-         * @param array $options
+         * @return static
+         */
+        public function excludePatterns(array $patterns): static
+        {
+            $this->ruleSet->addExcludePatterns($patterns);
+
+            return $this;
+        }
+
+        /**
+         * 追加排除路径片段。
+         *
+         * @param array $fragments
+         *
+         * @return static
+         */
+        public function excludePathFragments(array $fragments): static
+        {
+            $this->ruleSet->addExcludePathFragments($fragments);
+
+            return $this;
+        }
+
+        /**
+         * 追加包含正则。
+         *
+         * 说明：
+         * - 正则直接匹配绝对路径
+         * - 不做大小写转换
+         * - 命中后会强制包含文件，忽略所有 excludeXXX 规则
+         *
+         * @param array $patterns
+         *
+         * @return static
+         */
+        public function includeRegexs(array $patterns): static
+        {
+            $this->ruleSet->addIncludeRegexs($patterns);
+
+            return $this;
+        }
+
+        /**
+         * 追加排除正则。
+         *
+         * 说明：
+         * - 正则直接匹配绝对路径
+         * - 不做大小写转换
+         *
+         * @param array $patterns
+         *
+         * @return static
+         */
+        public function excludeRegexs(array $patterns): static
+        {
+            $this->ruleSet->addExcludeRegexs($patterns);
+
+            return $this;
+        }
+
+        /**
+         * 执行导出。
          *
          * @return array
          */
-        public function export(array $inputPaths, array $options = []): array
+        public function export(): array
         {
-            $config = $this->normalizeOptions($options);
-
-            $outputDir = $this->prepareOutputDir($config['outputDir']);
-
-            $normalizedInputPaths        = $this->normalizeInputPaths($inputPaths);
-            $normalizedExcludeDirs       = $this->normalizeExcludeDirs($config['excludeDirs']);
-            $normalizedExcludeFiles      = $this->normalizeExcludeFiles($config['excludeFiles']);
-            $normalizedExcludeExtensions = $config['excludeExtensions'];
-            $normalizedExcludeFileNames  = $config['excludeFileNames'];
-            $normalizedExcludePatterns   = $config['excludePatterns'];
-
-            $scanStats = [
-                'inputPathCount'                  => count($inputPaths),
-                'normalizedInputPathCount'        => count($normalizedInputPaths),
-                'visitedFileCount'                => 0,
-                'matchedFileCount'                => 0,
-                'excludedByDirCount'              => 0,
-                'excludedByFileCount'             => 0,
-                'excludedByFileNameCount'         => 0,
-                'excludedByPatternCount'          => 0,
-                'excludedByExtensionCount'        => 0,
-                'excludedByExcludeExtensionCount' => 0,
-                'missingInputPathCount'           => 0,
-                'duplicateFileCount'              => 0,
-            ];
-
-            $warnings = [
-                'missingInputPaths'   => [],
-                'invalidExcludeDirs'  => $normalizedExcludeDirs['invalid'],
-                'invalidExcludeFiles' => $normalizedExcludeFiles['invalid'],
-                'unreadableFiles'     => [],
-            ];
-
-            $allFiles = [];
-            $seen     = [];
-
-            foreach ($normalizedInputPaths as $path)
+            if (empty($this->inputPaths))
             {
-                if (!file_exists($path))
+                throw new InvalidArgumentException('必须先设置输入路径 from()');
+            }
+
+            $this->initializeDebugLog();
+            $outputDir = $this->prepareOutputDir($this->outputDir);
+            $this->excludeDirs([$outputDir]);
+
+            $normalizedExcludeDirs  = $this->normalizeExcludeDirs(array_keys($this->excludeDirs));
+            $normalizedExcludeFiles = $this->normalizeExcludeFiles(array_keys($this->excludeFiles));
+
+            $scanner    = new ProjectFileScanner($this->ruleSet, [
+                $this,
+                'debugLog',
+            ]);
+            $scanResult = $scanner->scan(array_keys($this->inputPaths), $normalizedExcludeDirs['valid'], $normalizedExcludeFiles['valid'], $outputDir);
+
+            $decider = new FileSelectionDecider($this->ruleSet, [
+                $this,
+                'debugLog',
+            ]);
+            $decider->setScanAllFiles($this->scanAllFiles);
+            $decider->setTextFilesOnly($this->textFilesOnly);
+            $decider->setDetectBinaryFiles($this->detectBinaryFiles);
+            $decider->setSkipLargeFiles($this->skipLargeFiles);
+            $decider->setExcludeSensitiveFiles($this->excludeSensitiveFiles);
+            $decider->setMaxSourceFileBytes($this->maxSourceFileBytes);
+            $decider->setBinarySampleBytes($this->binarySampleBytes);
+
+            $acceptedFiles = [];
+
+            foreach ($scanResult['files'] as $fileMeta)
+            {
+                if ($decider->shouldAccept($fileMeta, $normalizedExcludeDirs['valid'], $normalizedExcludeFiles['valid']))
                 {
-                    $scanStats['missingInputPathCount']++;
-                    $warnings['missingInputPaths'][] = $path;
-                    continue;
-                }
-
-                $realPath = realpath($path);
-                if ($realPath === false)
-                {
-                    $scanStats['missingInputPathCount']++;
-                    $warnings['missingInputPaths'][] = $path;
-                    continue;
-                }
-
-                $normalizedRealPath = $this->normalizePath($realPath);
-
-                if ($this->isExcludedByDirs($normalizedRealPath, $normalizedExcludeDirs['valid']) || $this->isAutoExcludedByDirName($normalizedRealPath))
-                {
-                    $scanStats['excludedByDirCount']++;
-                    continue;
-                }
-
-                if (is_file($realPath))
-                {
-                    $scanStats['visitedFileCount']++;
-
-                    $this->collectFile(
-                        $realPath,
-                        $config,
-                        $normalizedExcludeDirs['valid'],
-                        $normalizedExcludeFiles['valid'],
-                        $normalizedExcludeExtensions,
-                        $normalizedExcludeFileNames,
-                        $normalizedExcludePatterns,
-                        $allFiles,
-                        $seen,
-                        $scanStats
-                    );
-
-                    continue;
-                }
-
-                if (is_dir($realPath))
-                {
-                    $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($realPath, FilesystemIterator::SKIP_DOTS));
-
-                    foreach ($iterator as $fileInfo)
-                    {
-                        if (!$fileInfo->isFile())
-                        {
-                            continue;
-                        }
-
-                        $scanStats['visitedFileCount']++;
-
-                        $this->collectFile(
-                            $fileInfo->getPathname(),
-                            $config,
-                            $normalizedExcludeDirs['valid'],
-                            $normalizedExcludeFiles['valid'],
-                            $normalizedExcludeExtensions,
-                            $normalizedExcludeFileNames,
-                            $normalizedExcludePatterns,
-                            $allFiles,
-                            $seen,
-                            $scanStats
-                        );
-                    }
+                    $acceptedFiles[] = $fileMeta;
                 }
             }
 
-            usort($allFiles, function(array $a, array $b) {
+            usort($acceptedFiles, function(array $a, array $b): int {
+                $clusterCompare = strcmp($a['clusterKey'], $b['clusterKey']);
+
+                if ($clusterCompare !== 0)
+                {
+                    return $clusterCompare;
+                }
+
+                $priorityCompare = $b['priority'] <=> $a['priority'];
+
+                if ($priorityCompare !== 0)
+                {
+                    return $priorityCompare;
+                }
+
                 return strcmp($a['absolutePath'], $b['absolutePath']);
             });
 
-            $groupIndex                   = 1;
-            $currentGroup                 = [];
-            $currentGroupContentLineCount = 0;
+            $processor = new ExportContentProcessor($this->ruleSet, [
+                $this,
+                'debugLog',
+            ]);
+            $processor->setCompactionEnabled($this->compactionEnabled);
+            $processor->setCompactionRemoveLeadingWhitespace($this->compactionRemoveLeadingWhitespace);
+            $processor->setCompactionCollapseBlankLines($this->compactionCollapseBlankLines);
 
-            $groups = [];
+            $processedFiles = [];
 
-            $transformStats = [
-                'rawFileCount'            => 0,
-                'normalizedOnlyFileCount' => 0,
-                'compressedFileCount'     => 0,
-                'transformedFileCount'    => 0,
-                'originalBytes'           => 0,
-                'processedBytes'          => 0,
-                'savedBytes'              => 0,
-                'originalLines'           => 0,
-                'processedLines'          => 0,
-                'savedLines'              => 0,
+            foreach ($acceptedFiles as $fileMeta)
+            {
+                $processed = $processor->process($fileMeta);
+
+                if ($processed !== null)
+                {
+                    $processedFiles[] = $processed;
+                }
+            }
+
+            $writer = new BundleWriter([
+                $this,
+                'debugLog',
+            ]);
+            $writer->setMaxBundleBytes($this->maxBundleBytes);
+            $writer->setBundleFilePrefix($this->bundleFilePrefix);
+            $writer->setBundleFileExtension($this->bundleFileExtension);
+
+            $groups                = $writer->writeBundles($outputDir, $processedFiles);
+            $acceptedFilesListFile = $writer->writeAcceptedFilesList($outputDir, $decider->getAcceptedFiles());
+            $excludedFilesListFile = $writer->writeExcludedFilesList($outputDir, $decider->getExcludedFiles());
+
+            $deciderWarnings = $decider->getWarnings();
+
+            $warnings = [
+                'missingInputPaths'    => $scanResult['missingInputPaths'],
+                'invalidExcludeDirs'   => $normalizedExcludeDirs['invalid'],
+                'invalidExcludeFiles'  => $normalizedExcludeFiles['invalid'],
+                'unreadableFiles'      => array_values(array_unique(array_merge($deciderWarnings['unreadableFiles'], $processor->getWarnings()['unreadableFiles']))),
+                'skippedBinaryFiles'   => $deciderWarnings['skippedBinaryFiles'],
+                'skippedLargeFiles'    => $deciderWarnings['skippedLargeFiles'],
+                'invalidIncludeRegexs' => $deciderWarnings['invalidIncludeRegexs'],
+                'invalidExcludeRegexs' => $deciderWarnings['invalidExcludeRegexs'],
+                'oversizedBlocks'      => $writer->getWarnings()['oversizedBlocks'],
             ];
 
-            foreach ($allFiles as $fileMeta)
-            {
-                $processedFile = $this->buildProcessedFile($fileMeta, $config, $warnings);
+            $scanStats = array_merge([
+                'inputPathCount' => count($this->inputPaths),
+            ], $scanResult['scanStats'], $decider->getStats(), $processor->getStats(), $writer->getStats());
 
-                if ($processedFile === null)
-                {
-                    continue;
-                }
+            $selectionReport = $decider->getSelectionReport();
 
-                $transformStats['originalBytes']  += $processedFile['originalBytes'];
-                $transformStats['processedBytes'] += $processedFile['processedBytes'];
-                $transformStats['originalLines']  += $processedFile['originalLines'];
-                $transformStats['processedLines'] += $processedFile['processedLines'];
+            $manifestMeta = [
+                'allowedExtensions'               => $this->ruleSet->getAllowedExtensions(),
+                'allowedSpecialFileNames'         => $this->ruleSet->getAllowedSpecialFileNames(),
+                'leadingWhitespaceSafeExtensions' => $this->ruleSet->getLeadingWhitespaceSafeExtensions(),
+                'compactibleExtensions'           => $this->ruleSet->getCompactibleExtensions(),
+            ];
 
-                if ($processedFile['transformMode'] === static::TRANSFORM_MODE_RAW)
-                {
-                    $transformStats['rawFileCount']++;
-                }
-                elseif ($processedFile['transformMode'] === static::TRANSFORM_MODE_NORMALIZED)
-                {
-                    $transformStats['normalizedOnlyFileCount']++;
-                    $transformStats['transformedFileCount']++;
-                }
-                elseif ($processedFile['transformMode'] === static::TRANSFORM_MODE_COMPRESSED)
-                {
-                    $transformStats['compressedFileCount']++;
-                    $transformStats['transformedFileCount']++;
-                }
+            $riskSummary                        = $scanResult['riskSummary'];
+            $riskSummary['selectionSummary']    = $selectionReport['selectionSummary'];
+            $riskSummary['selectionDetails']    = [
+                'acceptedFilesListFile' => $acceptedFilesListFile,
+                'excludedFilesListFile' => $excludedFilesListFile,
+                'acceptedFileDetails'   => $selectionReport['acceptedFileDetails'],
+                'excludedFileDetails'   => $selectionReport['excludedFileDetails'],
+            ];
+            $riskSummary['excludedByReason']    = $selectionReport['excludedByReason'];
+            $riskSummary['includeMatchSummary'] = $selectionReport['includeMatchSummary'];
+            $riskSummary['excludeMatchSummary'] = $selectionReport['excludeMatchSummary'];
 
-                if (!empty($currentGroup) && ($currentGroupContentLineCount + $processedFile['processedLines'] > $config['maxLinesPerFile']))
-                {
-                    $groupInfo = $this->writeGroupFile($outputDir, $groupIndex, $currentGroup, $config);
-                    $groups[]  = $groupInfo;
+            $overviewFile = $writer->writeOverview($outputDir, array_keys($this->inputPaths), $groups, $scanStats, $warnings, $riskSummary, $manifestMeta);
 
-                    $groupIndex++;
-                    $currentGroup                 = [];
-                    $currentGroupContentLineCount = 0;
-                }
+            $manifest = [
+                'riskSummary'                       => $riskSummary,
+                'generatedAt'                       => date('Y-m-d H:i:s'),
+                'inputPaths'                        => array_keys($this->inputPaths),
+                'outputDir'                         => $this->normalizePath($outputDir),
+                'maxBundleBytes'                    => $this->maxBundleBytes,
+                'maxSourceFileBytes'                => $this->maxSourceFileBytes,
+                'scanAllFiles'                      => $this->scanAllFiles,
+                'textFilesOnly'                     => $this->textFilesOnly,
+                'detectBinaryFiles'                 => $this->detectBinaryFiles,
+                'excludeSensitiveFiles'             => $this->excludeSensitiveFiles,
+                'compactionEnabled'                 => $this->compactionEnabled,
+                'compactionRemoveLeadingWhitespace' => $this->compactionRemoveLeadingWhitespace,
+                'compactionCollapseBlankLines'      => $this->compactionCollapseBlankLines,
+                'keepOnlyPrimaryTranslations'       => $this->ruleSet->shouldKeepOnlyPrimaryTranslations(),
+                'primaryTranslations'               => $this->ruleSet->getPrimaryTranslations(),
+                'allowedExtensions'                 => $this->ruleSet->getAllowedExtensions(),
+                'allowedSpecialFileNames'           => $this->ruleSet->getAllowedSpecialFileNames(),
+                'compactibleExtensions'             => $this->ruleSet->getCompactibleExtensions(),
+                'leadingWhitespaceSafeExtensions'   => $this->ruleSet->getLeadingWhitespaceSafeExtensions(),
+                'excludeExtensions'                 => $this->ruleSet->getExcludeExtensions(),
+                'excludeSuffixes'                   => $this->ruleSet->getExcludeSuffixes(),
+                'excludeDirNames'                   => $this->ruleSet->getExcludeDirNames(),
+                'excludeFileNames'                  => $this->ruleSet->getExcludeFileNames(),
+                'excludePatterns'                   => $this->ruleSet->getExcludePatterns(),
+                'excludePathFragments'              => $this->ruleSet->getExcludePathFragments(),
+                'includeRegexs'                     => $this->ruleSet->getIncludeRegexs(),
+                'excludeRegexs'                     => $this->ruleSet->getExcludeRegexs(),
+                'bundleCount'                       => count($groups),
+                'scanStats'                         => $scanStats,
+                'warnings'                          => $warnings,
+                'groups'                            => $groups,
+            ];
 
-                $currentGroup[]               = $processedFile;
-                $currentGroupContentLineCount += $processedFile['processedLines'];
-            }
-
-            if (!empty($currentGroup))
-            {
-                $groupInfo = $this->writeGroupFile($outputDir, $groupIndex, $currentGroup, $config);
-                $groups[]  = $groupInfo;
-            }
-
-            $transformStats['savedBytes'] = $transformStats['originalBytes'] - $transformStats['processedBytes'];
-            $transformStats['savedLines'] = $transformStats['originalLines'] - $transformStats['processedLines'];
+            $manifestFile = $writer->writeManifest($outputDir, $manifest);
 
             return [
-                'outputDir'      => $this->normalizePath($outputDir),
-                'groupCount'     => count($groups),
-                'fileCount'      => count($allFiles),
-                'scanStats'      => $scanStats,
-                'transformStats' => $transformStats,
-                'warnings'       => $warnings,
-                'groups'         => $groups,
+                'outputDir'             => $this->normalizePath($outputDir),
+                'overviewFile'          => $overviewFile,
+                'manifestFile'          => $manifestFile,
+                'acceptedFilesListFile' => $acceptedFilesListFile,
+                'excludedFilesListFile' => $excludedFilesListFile,
+                'debugLogFile'          => $this->debugLogFile,
+                'groupCount'            => count($groups),
+                'fileCount'             => count($acceptedFiles),
+                'scanStats'             => $scanStats,
+                'warnings'              => $warnings,
+                'riskSummary'           => $riskSummary,
+                'groups'                => $groups,
             ];
         }
 
+
         /**
-         * 标准化配置
+         * 创建实例。
          *
-         * @param array $options
-         *
-         * @return array
+         * @return static
          */
-        protected function normalizeOptions(array $options): array
+        public static function make(): static
         {
-            $config = array_replace_recursive($this->defaultOptions, $options);
-
-            if (!isset($config['maxLinesPerFile']) || (int)$config['maxLinesPerFile'] <= 0)
-            {
-                throw new InvalidArgumentException('maxLinesPerFile 必须大于 0');
-            }
-
-            $config['maxLinesPerFile'] = (int)$config['maxLinesPerFile'];
-
-            if (!isset($config['outputDir']) || !is_string($config['outputDir']) || trim($config['outputDir']) === '')
-            {
-                throw new InvalidArgumentException('outputDir 不能为空');
-            }
-
-            $config['extensions']        = $this->normalizeExtensions($config['extensions']);
-            $config['excludeExtensions'] = $this->normalizeExcludeExtensions($config['excludeExtensions'] ?? []);
-            $config['excludeDirs']       = is_array($config['excludeDirs']) ? $config['excludeDirs'] : [];
-            $config['excludeFiles']      = is_array($config['excludeFiles']) ? $config['excludeFiles'] : [];
-            $config['excludeFileNames']  = $this->normalizeFileNames($config['excludeFileNames'] ?? []);
-            $config['excludePatterns']   = $this->normalizePatterns($config['excludePatterns'] ?? []);
-
-            if (!isset($config['compress']) || !is_array($config['compress']))
-            {
-                $config['compress'] = $this->defaultOptions['compress'];
-            }
-
-            $config['compress']['enabled']                 = !empty($config['compress']['enabled']);
-            $config['compress']['removeLeadingWhitespace'] = !empty($config['compress']['removeLeadingWhitespace']);
-            $config['compress']['collapseBlankLines']      = !empty($config['compress']['collapseBlankLines']);
-            $config['compress']['extensions']              = $this->normalizeExtensions($config['compress']['extensions']);
-            $config['compress']['extensions']              = $this->restrictCompressExtensions($config['compress']['extensions']);
-
-            if (!isset($config['output']) || !is_array($config['output']))
-            {
-                $config['output'] = $this->defaultOptions['output'];
-            }
-
-            $config['output']['addHeaderMeta'] = !empty($config['output']['addHeaderMeta']);
-            $config['output']['filePrefix']    = isset($config['output']['filePrefix']) && trim((string)$config['output']['filePrefix']) !== '' ? trim((string)$config['output']['filePrefix']) : 'code';
-            $config['output']['fileExtension'] = isset($config['output']['fileExtension']) && trim((string)$config['output']['fileExtension']) !== '' ? trim((string)$config['output']['fileExtension']) : '.txt';
-
-            if ($config['output']['fileExtension'][0] !== '.')
-            {
-                $config['output']['fileExtension'] = '.' . $config['output']['fileExtension'];
-            }
-
-            return $config;
+            return new static();
         }
 
         /**
-         * 压缩扩展名硬限制
+         * 应用面向 AI 审查的默认策略。
          *
-         * @param array|string $extensions
-         *
-         * @return array
+         * @return static
          */
-        protected function restrictCompressExtensions($extensions): array
+        public function forAiReview(): static
         {
-            $allowed = [
-                '.php' => true,
-                '.js'  => true,
-                '.ts'  => true,
-                '.jsx' => true,
-                '.tsx' => true,
-                '.mjs' => true,
-                '.cjs' => true,
-                '.vue' => true,
-            ];
+            $this->scanAllFiles                      = false;
+            $this->textFilesOnly                     = true;
+            $this->detectBinaryFiles                 = true;
+            $this->skipLargeFiles                    = true;
+            $this->excludeSensitiveFiles             = true;
+            $this->compactionEnabled                 = true;
+            $this->compactionRemoveLeadingWhitespace = true;
+            $this->compactionCollapseBlankLines      = true;
 
-            if ($extensions === '*')
+            $this->ruleSet->setKeepOnlyPrimaryTranslations(true);
+            $this->ruleSet->setPrimaryTranslations([
+                'en',
+                'en_us',
+                'zh',
+                'zh-cn',
+                'zh_cn',
+                'zh-hans',
+                'zh_hans',
+                'zh-tw',
+                'zh_tw',
+            ]);
+
+            return $this;
+        }
+
+        /**
+         * 设置输入路径。
+         *
+         * @param string|array $paths
+         *
+         * @return static
+         */
+        public function from(string|array $paths): static
+        {
+            foreach ((array)$paths as $path)
             {
-                return array_keys($allowed);
+                $this->addPath((string)$path);
             }
 
-            $result = [];
+            return $this;
+        }
 
-            foreach ((array)$extensions as $extension)
+        /**
+         * 追加输入路径。
+         *
+         * @param string $path
+         *
+         * @return static
+         */
+        public function addPath(string $path): static
+        {
+            $path = trim($path);
+
+            if ($path !== '')
             {
-                $extension = strtolower(trim((string)$extension));
-                if ($extension === '')
+                $this->inputPaths[$path] = true;
+            }
+
+            return $this;
+        }
+
+        /**
+         * 设置输出目录。
+         *
+         * @param string $outputDir
+         *
+         * @return static
+         */
+        public function to(string $outputDir): static
+        {
+            $outputDir = trim($outputDir);
+
+            if ($outputDir === '')
+            {
+                throw new InvalidArgumentException('输出目录不能为空');
+            }
+
+            $this->outputDir = $outputDir;
+
+            return $this;
+        }
+
+        /**
+         * 设置 bundle 最大字节数。
+         *
+         * @param int $bytes
+         *
+         * @return static
+         */
+        public function maxBundleBytes(int $bytes): static
+        {
+            if ($bytes <= 0)
+            {
+                throw new InvalidArgumentException('maxBundleBytes 必须大于 0');
+            }
+
+            $this->maxBundleBytes = $bytes;
+
+            return $this;
+        }
+
+        /**
+         * 设置源文件最大字节数。
+         *
+         * @param int $bytes
+         *
+         * @return static
+         */
+        public function maxSourceFileBytes(int $bytes): static
+        {
+            if ($bytes <= 0)
+            {
+                throw new InvalidArgumentException('maxSourceFileBytes 必须大于 0');
+            }
+
+            $this->maxSourceFileBytes = $bytes;
+
+            return $this;
+        }
+
+        /**
+         * 设置二进制检测采样字节数。
+         *
+         * @param int $bytes
+         *
+         * @return static
+         */
+        public function binarySampleBytes(int $bytes): static
+        {
+            if ($bytes <= 0)
+            {
+                throw new InvalidArgumentException('binarySampleBytes 必须大于 0');
+            }
+
+            $this->binarySampleBytes = $bytes;
+
+            return $this;
+        }
+
+        /**
+         * 设置导出文件名前缀。
+         *
+         * @param string $prefix
+         *
+         * @return static
+         */
+        public function bundleFilePrefix(string $prefix): static
+        {
+            $prefix = trim($prefix);
+
+            if ($prefix === '')
+            {
+                throw new InvalidArgumentException('bundleFilePrefix 不能为空');
+            }
+
+            $this->bundleFilePrefix = $prefix;
+
+            return $this;
+        }
+
+        /**
+         * 设置导出文件扩展名。
+         *
+         * @param string $extension
+         *
+         * @return static
+         */
+        public function bundleFileExtension(string $extension): static
+        {
+            $extension = trim($extension);
+
+            if ($extension === '')
+            {
+                throw new InvalidArgumentException('bundleFileExtension 不能为空');
+            }
+
+            if ($extension[0] !== '.')
+            {
+                $extension = '.' . $extension;
+            }
+
+            $this->bundleFileExtension = strtolower($extension);
+
+            return $this;
+        }
+
+        /**
+         * 设置是否扫描所有文件。
+         *
+         * @param bool $enabled
+         *
+         * @return static
+         */
+        public function scanAllFiles(bool $enabled = true): static
+        {
+            $this->scanAllFiles = $enabled;
+
+            return $this;
+        }
+
+        /**
+         * 设置是否仅保留文本文件。
+         *
+         * @param bool $enabled
+         *
+         * @return static
+         */
+        public function textFilesOnly(bool $enabled = true): static
+        {
+            $this->textFilesOnly = $enabled;
+
+            return $this;
+        }
+
+        /**
+         * 设置是否启用二进制检测。
+         *
+         * @param bool $enabled
+         *
+         * @return static
+         */
+        public function detectBinaryFiles(bool $enabled = true): static
+        {
+            $this->detectBinaryFiles = $enabled;
+
+            return $this;
+        }
+
+        /**
+         * 设置是否跳过大文件。
+         *
+         * @param bool $enabled
+         *
+         * @return static
+         */
+        public function skipLargeFiles(bool $enabled = true): static
+        {
+            $this->skipLargeFiles = $enabled;
+
+            return $this;
+        }
+
+        /**
+         * 设置是否排除敏感文件。
+         *
+         * @param bool $enabled
+         *
+         * @return static
+         */
+        public function excludeSensitiveFiles(bool $enabled = true): static
+        {
+            $this->excludeSensitiveFiles = $enabled;
+
+            return $this;
+        }
+
+        /**
+         * 设置允许扩展白名单。
+         *
+         * @param array $extensions
+         *
+         * @return static
+         */
+        public function includeExtensions(array $extensions): static
+        {
+            $this->ruleSet->setAllowedExtensions($extensions);
+            $this->scanAllFiles = false;
+
+            return $this;
+        }
+
+        /**
+         * 追加排除扩展名。
+         *
+         * @param array $extensions
+         *
+         * @return static
+         */
+        public function excludeExtensions(array $extensions): static
+        {
+            $this->ruleSet->addExcludeExtensions($extensions);
+
+            return $this;
+        }
+
+        /**
+         * 追加排除后缀。
+         *
+         * @param array $suffixes
+         *
+         * @return static
+         */
+        public function excludeSuffixes(array $suffixes): static
+        {
+            $this->ruleSet->addExcludeSuffixes($suffixes);
+
+            return $this;
+        }
+
+        /**
+         * 追加排除目录路径。
+         *
+         * @param array $dirs
+         *
+         * @return static
+         */
+        public function excludeDirs(array $dirs): static
+        {
+            foreach ($dirs as $dir)
+            {
+                $dir = trim((string)$dir);
+
+                if ($dir === '')
                 {
                     continue;
                 }
 
-                if (isset($allowed[$extension]))
-                {
-                    $result[$extension] = true;
-                }
+                $this->excludeDirs[$dir] = true;
             }
 
-            return array_keys($result);
+            return $this;
         }
 
         /**
-         * 标准化扩展名
+         * 追加排除目录名。
          *
-         * @param mixed $extensions
+         * @param array $dirNames
          *
-         * @return array|string
+         * @return static
          */
-        protected function normalizeExtensions($extensions)
+        public function excludeDirNames(array $dirNames): static
         {
-            if ($extensions === '*' || $extensions === ['*'])
+            $this->ruleSet->addExcludeDirNames($dirNames);
+
+            return $this;
+        }
+
+        /**
+         * 追加排除文件路径。
+         *
+         * @param array $files
+         *
+         * @return static
+         */
+        public function excludeFiles(array $files): static
+        {
+            foreach ($files as $file)
             {
-                return '*';
-            }
+                $file = trim((string)$file);
 
-            if (!is_array($extensions))
-            {
-                throw new InvalidArgumentException('extensions 必须是数组或 *');
-            }
-
-            $result = [];
-
-            foreach ($extensions as $extension)
-            {
-                $extension = strtolower(trim((string)$extension));
-
-                if ($extension === '')
+                if ($file === '')
                 {
                     continue;
                 }
 
-                if ($extension === '*')
-                {
-                    return '*';
-                }
-
-                if ($extension[0] !== '.')
-                {
-                    $extension = '.' . $extension;
-                }
-
-                $result[$extension] = true;
+                $this->excludeFiles[$file] = true;
             }
 
-            if (empty($result))
-            {
-                throw new InvalidArgumentException('extensions 不能为空');
-            }
-
-            return array_keys($result);
+            return $this;
         }
 
         /**
-         * 标准化排除扩展名
+         * 追加排除文件名。
          *
-         * @param mixed $extensions
+         * @param array $fileNames
          *
-         * @return array
+         * @return static
          */
-        protected function normalizeExcludeExtensions($extensions): array
+        public function excludeFileNames(array $fileNames): static
         {
-            if ($extensions === null || $extensions === '')
-            {
-                return [];
-            }
+            $this->ruleSet->addExcludeFileNames($fileNames);
 
-            if (!is_array($extensions))
-            {
-                throw new InvalidArgumentException('excludeExtensions 必须是数组');
-            }
-
-            $result = [];
-
-            foreach ($extensions as $extension)
-            {
-                $extension = strtolower(trim((string)$extension));
-
-                if ($extension === '')
-                {
-                    continue;
-                }
-
-                if ($extension[0] !== '.')
-                {
-                    $extension = '.' . $extension;
-                }
-
-                $result[$extension] = true;
-            }
-
-            return array_keys($result);
+            return $this;
         }
 
+
         /**
-         * 标准化文件名列表
+         * 设置主要翻译语言。
          *
-         * @param mixed $fileNames
+         * @param array $locales
          *
-         * @return array
+         * @return static
          */
-        protected function normalizeFileNames($fileNames): array
+        public function keepPrimaryTranslations(array $locales): static
         {
-            if ($fileNames === null || $fileNames === '')
-            {
-                return [];
-            }
+            $this->ruleSet->setKeepOnlyPrimaryTranslations(true);
+            $this->ruleSet->setPrimaryTranslations($locales);
 
-            if (!is_array($fileNames))
-            {
-                throw new InvalidArgumentException('excludeFileNames 必须是数组');
-            }
-
-            $result = [];
-
-            foreach ($fileNames as $fileName)
-            {
-                $fileName = trim((string)$fileName);
-
-                if ($fileName === '')
-                {
-                    continue;
-                }
-
-                $result[strtolower($fileName)] = true;
-            }
-
-            return array_keys($result);
+            return $this;
         }
 
         /**
-         * 标准化模式列表
+         * 设置是否启用瘦身。
          *
-         * @param mixed $patterns
+         * @param bool $enabled
          *
-         * @return array
+         * @return static
          */
-        protected function normalizePatterns($patterns): array
+        public function enableCompaction(bool $enabled = true): static
         {
-            if ($patterns === null || $patterns === '')
-            {
-                return [];
-            }
+            $this->compactionEnabled = $enabled;
 
-            if (!is_array($patterns))
-            {
-                throw new InvalidArgumentException('excludePatterns 必须是数组');
-            }
-
-            $result = [];
-
-            foreach ($patterns as $pattern)
-            {
-                $pattern = trim((string)$pattern);
-
-                if ($pattern === '')
-                {
-                    continue;
-                }
-
-                $result[$pattern] = true;
-            }
-
-            return array_keys($result);
+            return $this;
         }
 
         /**
-         * 规范化输入路径
+         * 设置是否移除前导空白。
          *
-         * @param array $inputPaths
+         * @param bool $enabled
          *
-         * @return array
+         * @return static
          */
-        protected function normalizeInputPaths(array $inputPaths): array
+        public function removeLeadingWhitespace(bool $enabled = true): static
         {
-            $result = [];
+            $this->compactionRemoveLeadingWhitespace = $enabled;
 
-            foreach ($inputPaths as $path)
-            {
-                if (!is_string($path) || trim($path) === '')
-                {
-                    continue;
-                }
-
-                $result[] = trim($path);
-            }
-
-            return array_values(array_unique($result));
+            return $this;
         }
 
         /**
-         * 标准化排除目录
+         * 设置是否合并连续空白行。
+         *
+         * @param bool $enabled
+         *
+         * @return static
+         */
+        public function collapseBlankLines(bool $enabled = true): static
+        {
+            $this->compactionCollapseBlankLines = $enabled;
+
+            return $this;
+        }
+
+        /**
+         * 设置调试开关。
+         *
+         * @param bool $enabled
+         *
+         * @return static
+         */
+        public function enableDebug(bool $enabled = true): static
+        {
+            $this->debugEnabled = $enabled;
+
+            return $this;
+        }
+
+        /**
+         * 设置调试日志路径。
+         *
+         * @param string $filePath
+         *
+         * @return static
+         */
+        public function debugLogFile(string $filePath): static
+        {
+            $filePath = trim($filePath);
+
+            if ($filePath === '')
+            {
+                throw new InvalidArgumentException('debugLogFile 不能为空');
+            }
+
+            $this->debugLogFile = $filePath;
+
+            return $this;
+        }
+
+        /**
+         * 初始化调试日志。
+         *
+         * @return void
+         */
+        protected function initializeDebugLog(): void
+        {
+            if (!$this->debugEnabled)
+            {
+                return;
+            }
+
+            if ($this->debugLogFile === null)
+            {
+                $this->debugLogFile = $this->normalizePath(dirname(__DIR__) . '/runtime/debug/ai_code_exporter.log');
+            }
+
+            $dir = dirname($this->debugLogFile);
+
+            if (!is_dir($dir) && !mkdir($dir, 0777, true) && !is_dir($dir))
+            {
+                throw new RuntimeException("调试日志目录创建失败: {$dir}");
+            }
+
+            if (file_put_contents($this->debugLogFile, '') === false)
+            {
+                throw new RuntimeException("调试日志文件初始化失败: {$this->debugLogFile}");
+            }
+        }
+
+        /**
+         * 写调试日志。
+         *
+         * @param string $tag
+         * @param array  $context
+         *
+         * @return void
+         */
+        public function debugLog(string $tag, array $context = []): void
+        {
+            if (!$this->debugEnabled || $this->debugLogFile === null)
+            {
+                return;
+            }
+
+            $line = '[' . date('Y-m-d H:i:s') . '] ' . $tag . ' ' . json_encode($context, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
+
+            echo $line;
+
+            file_put_contents($this->debugLogFile, $line, FILE_APPEND);
+        }
+
+        /**
+         * 规范化排除目录路径。
          *
          * @param array $excludeDirs
          *
@@ -642,11 +967,6 @@
 
             foreach ($excludeDirs as $dir)
             {
-                if (!is_string($dir) || trim($dir) === '')
-                {
-                    continue;
-                }
-
                 if (!file_exists($dir) || !is_dir($dir))
                 {
                     $invalid[] = $dir;
@@ -654,6 +974,7 @@
                 }
 
                 $realDir = realpath($dir);
+
                 if ($realDir === false)
                 {
                     $invalid[] = $dir;
@@ -670,7 +991,7 @@
         }
 
         /**
-         * 标准化排除文件
+         * 规范化排除文件路径。
          *
          * @param array $excludeFiles
          *
@@ -683,11 +1004,6 @@
 
             foreach ($excludeFiles as $file)
             {
-                if (!is_string($file) || trim($file) === '')
-                {
-                    continue;
-                }
-
                 if (!file_exists($file) || !is_file($file))
                 {
                     $invalid[] = $file;
@@ -695,6 +1011,7 @@
                 }
 
                 $realFile = realpath($file);
+
                 if ($realFile === false)
                 {
                     $invalid[] = $file;
@@ -711,7 +1028,7 @@
         }
 
         /**
-         * 准备输出目录
+         * 准备输出目录。
          *
          * @param string $outputDir
          *
@@ -732,6 +1049,7 @@
             }
 
             $realOutputDir = realpath($outputDir);
+
             if ($realOutputDir === false)
             {
                 throw new RuntimeException("无法获取输出目录绝对路径: {$outputDir}");
@@ -741,688 +1059,7 @@
         }
 
         /**
-         * 收集符合条件的文件
-         *
-         * @param string $filePath
-         * @param array  $config
-         * @param array  $excludeDirs
-         * @param array  $excludeFiles
-         * @param array  $excludeExtensions
-         * @param array  $excludeFileNames
-         * @param array  $excludePatterns
-         * @param array  $allFiles
-         * @param array  $seen
-         * @param array  $scanStats
-         *
-         * @return void
-         */
-        protected function collectFile(
-            string $filePath,
-            array $config,
-            array $excludeDirs,
-            array $excludeFiles,
-            array $excludeExtensions,
-            array $excludeFileNames,
-            array $excludePatterns,
-            array &$allFiles,
-            array &$seen,
-            array &$scanStats
-        ): void
-        {
-            $realPath = realpath($filePath);
-
-            if ($realPath === false)
-            {
-                return;
-            }
-
-            $normalizedPath = $this->normalizePath($realPath);
-
-            if (isset($seen[$normalizedPath]))
-            {
-                $scanStats['duplicateFileCount']++;
-
-                return;
-            }
-
-            if ($this->isExcludedByDirs($normalizedPath, $excludeDirs) || $this->isAutoExcludedByDirName($normalizedPath))
-            {
-                $scanStats['excludedByDirCount']++;
-
-                return;
-            }
-
-            if ($this->isExcludedFile($normalizedPath, $excludeFiles))
-            {
-                $scanStats['excludedByFileCount']++;
-
-                return;
-            }
-
-            if ($this->isExcludedByFileName($normalizedPath, $excludeFileNames) || $this->isAutoExcludedByFileName($normalizedPath))
-            {
-                $scanStats['excludedByFileNameCount']++;
-
-                return;
-            }
-
-            if ($this->isExcludedByPattern($normalizedPath, $excludePatterns) || $this->isAutoExcludedByPattern($normalizedPath))
-            {
-                $scanStats['excludedByPatternCount']++;
-
-                return;
-            }
-
-            if ($this->isExcludedByExtensions($normalizedPath, $excludeExtensions) || $this->isAutoExcludedByExtension($normalizedPath))
-            {
-                $scanStats['excludedByExcludeExtensionCount']++;
-
-                return;
-            }
-
-            if (!$this->matchesExtensions($normalizedPath, $config['extensions']))
-            {
-                $scanStats['excludedByExtensionCount']++;
-
-                return;
-            }
-
-            $allFiles[] = [
-                'absolutePath' => $normalizedPath,
-                'extension'    => $this->getExtension($normalizedPath),
-            ];
-
-            $seen[$normalizedPath] = true;
-            $scanStats['matchedFileCount']++;
-        }
-
-        /**
-         * 构建处理后的文件信息
-         *
-         * @param array $fileMeta
-         * @param array $config
-         * @param array $warnings
-         *
-         * @return array|null
-         */
-        protected function buildProcessedFile(array $fileMeta, array $config, array &$warnings): ?array
-        {
-            $content = file_get_contents($fileMeta['absolutePath']);
-
-            if ($content === false)
-            {
-                $warnings['unreadableFiles'][] = $fileMeta['absolutePath'];
-
-                return null;
-            }
-
-            $originalContent  = $content;
-            $processedContent = $content;
-            $transformMode    = static::TRANSFORM_MODE_RAW;
-
-            if ($this->shouldCompressFile($fileMeta['extension'], $config))
-            {
-                $processedContent = $this->compressContent($processedContent, $config);
-                $transformMode    = static::TRANSFORM_MODE_COMPRESSED;
-            }
-            else
-            {
-                $normalizedContent = $this->normalizeLineBreaks($processedContent);
-                $processedContent  = $normalizedContent;
-                $transformMode     = ($normalizedContent === $originalContent) ? static::TRANSFORM_MODE_RAW : static::TRANSFORM_MODE_NORMALIZED;
-            }
-
-            return [
-                'absolutePath'     => $fileMeta['absolutePath'],
-                'extension'        => $fileMeta['extension'],
-                'originalContent'  => $originalContent,
-                'processedContent' => $processedContent,
-                'originalBytes'    => strlen($originalContent),
-                'processedBytes'   => strlen($processedContent),
-                'originalLines'    => $this->countLines($originalContent),
-                'processedLines'   => $this->countLines($processedContent),
-                'transformMode'    => $transformMode,
-                'isCompressed'     => $transformMode === static::TRANSFORM_MODE_COMPRESSED,
-                'isTransformed'    => $transformMode !== static::TRANSFORM_MODE_RAW,
-            ];
-        }
-
-        /**
-         * 判断文件是否应压缩
-         *
-         * @param string $extension
-         * @param array  $config
-         *
-         * @return bool
-         */
-        protected function shouldCompressFile(string $extension, array $config): bool
-        {
-            if (empty($config['compress']['enabled']))
-            {
-                return false;
-            }
-
-            if (empty($config['compress']['removeLeadingWhitespace']) && empty($config['compress']['collapseBlankLines']))
-            {
-                return false;
-            }
-
-            return $this->matchesExtensionsByExtension($extension, $config['compress']['extensions']);
-        }
-
-        /**
-         * 压缩内容
-         *
-         * @param string $content
-         * @param array  $config
-         *
-         * @return string
-         */
-        protected function compressContent(string $content, array $config): string
-        {
-            $content = $this->normalizeLineBreaks($content);
-
-            $lines = explode("\n", $content);
-
-            if (!empty($config['compress']['removeLeadingWhitespace']))
-            {
-                foreach ($lines as $index => $line)
-                {
-                    $lines[$index] = ltrim($line, " \t");
-                }
-            }
-
-            if (!empty($config['compress']['collapseBlankLines']))
-            {
-                $collapsed     = [];
-                $previousBlank = false;
-
-                foreach ($lines as $line)
-                {
-                    $isBlank = trim($line) === '';
-
-                    if ($isBlank)
-                    {
-                        if ($previousBlank)
-                        {
-                            continue;
-                        }
-
-                        $collapsed[]   = '';
-                        $previousBlank = true;
-                        continue;
-                    }
-
-                    $collapsed[]   = $line;
-                    $previousBlank = false;
-                }
-
-                $lines = $collapsed;
-            }
-
-            return implode("\n", $lines);
-        }
-
-        /**
-         * 统一换行符
-         *
-         * @param string $content
-         *
-         * @return string
-         */
-        protected function normalizeLineBreaks(string $content): string
-        {
-            return preg_replace("/\r\n|\r|\n/", "\n", $content) ?? $content;
-        }
-
-        /**
-         * 统计行数
-         *
-         * @param string $content
-         *
-         * @return int
-         */
-        protected function countLines(string $content): int
-        {
-            if ($content === '')
-            {
-                return 0;
-            }
-
-            return count(explode("\n", $this->normalizeLineBreaks($content)));
-        }
-
-        /**
-         * 写出分组文件
-         *
-         * @param string $outputDir
-         * @param int    $groupIndex
-         * @param array  $groupFiles
-         * @param array  $config
-         *
-         * @return array
-         */
-        protected function writeGroupFile(string $outputDir, int $groupIndex, array $groupFiles, array $config): array
-        {
-            $fileName   = $config['output']['filePrefix'] . $groupIndex . $config['output']['fileExtension'];
-            $outputPath = $this->normalizePath($outputDir . DIRECTORY_SEPARATOR . $fileName);
-
-            $buffer           = '';
-            $contentLineCount = 0;
-
-            foreach ($groupFiles as $file)
-            {
-                $contentLineCount += $file['processedLines'];
-            }
-
-            if (!empty($config['output']['addHeaderMeta']))
-            {
-                $buffer .= $this->buildGroupHeader($groupFiles, $config, $contentLineCount);
-            }
-
-            foreach ($groupFiles as $file)
-            {
-                $buffer .= $this->buildSourceFileBlock($file);
-            }
-
-            file_put_contents($outputPath, $buffer);
-
-            $totalLineCount   = $this->countLines($buffer);
-            $wrapperLineCount = max(0, $totalLineCount - $contentLineCount);
-
-            $transformSummary = $this->buildTransformSummary($groupFiles);
-
-            return [
-                'file'                => $outputPath,
-                'sourceFiles'         => array_column($groupFiles, 'absolutePath'),
-                'sourceFileCount'     => count($groupFiles),
-                'contentLineCount'    => $contentLineCount,
-                'wrapperLineCount'    => $wrapperLineCount,
-                'totalLineCount'      => $totalLineCount,
-                'bytes'               => strlen($buffer),
-                'compressedFileCount' => $transformSummary['compressed'],
-                'normalizedOnlyCount' => $transformSummary['normalized_only'],
-                'rawFileCount'        => $transformSummary['raw'],
-                'transformSummary'    => $transformSummary['text'],
-            ];
-        }
-
-        /**
-         * 构建分组头信息
-         *
-         * @param array $groupFiles
-         * @param array $config
-         * @param int   $contentLineCount
-         *
-         * @return string
-         */
-        protected function buildGroupHeader(array $groupFiles, array $config, int $contentLineCount): string
-        {
-            $totalProcessedBytes = 0;
-
-            foreach ($groupFiles as $file)
-            {
-                $totalProcessedBytes += $file['processedBytes'];
-            }
-
-            $compressEnabled    = !empty($config['compress']['enabled']) ? 'yes' : 'no';
-            $compressExtensions = empty($config['compress']['extensions']) ? 'none' : implode(',', $config['compress']['extensions']);
-
-            $rules = [];
-            if (!empty($config['compress']['removeLeadingWhitespace']))
-            {
-                $rules[] = 'remove-leading-whitespace';
-            }
-            if (!empty($config['compress']['collapseBlankLines']))
-            {
-                $rules[] = 'collapse-multiple-blank-lines-to-one';
-            }
-
-            $transformSummary = $this->buildTransformSummary($groupFiles);
-
-            $buffer = "# AI Code Export\n";
-            $buffer .= "# generated_at: " . date('Y-m-d H:i:s') . "\n";
-            $buffer .= "# compressed: " . $compressEnabled . "\n";
-            $buffer .= "# compress_extensions: " . $compressExtensions . "\n";
-            $buffer .= "# compress_rules: " . (!empty($rules) ? implode(',', $rules) : 'none') . "\n";
-            $buffer .= "# source_file_count: " . count($groupFiles) . "\n";
-            $buffer .= "# total_processed_lines: " . $contentLineCount . "\n";
-            $buffer .= "# total_processed_bytes: " . $totalProcessedBytes . "\n";
-            $buffer .= "# transform_summary: " . $transformSummary['text'] . "\n";
-            $buffer .= "# wrapper_line_count: " . $this->estimateHeaderWrapperLineCount() . " + per-file wrappers\n";
-            $buffer .= "\n";
-
-            return $buffer;
-        }
-
-        /**
-         * 构建单个源文件块
-         *
-         * @param array $file
-         *
-         * @return string
-         */
-        protected function buildSourceFileBlock(array $file): string
-        {
-            $buffer = "----------- start: " . $file['absolutePath'] . " -----------\n";
-            $buffer .= "# transform_mode: " . $file['transformMode'] . "\n";
-            $buffer .= "# transformed: " . ($file['isTransformed'] ? 'yes' : 'no') . "\n";
-            $buffer .= "# original_lines: " . $file['originalLines'] . "\n";
-            $buffer .= "# processed_lines: " . $file['processedLines'] . "\n";
-            $buffer .= "# original_bytes: " . $file['originalBytes'] . "\n";
-            $buffer .= "# processed_bytes: " . $file['processedBytes'] . "\n";
-            $buffer .= $file['processedContent'];
-
-            if ($file['processedContent'] !== '' && !preg_match("/\n$/", $file['processedContent']))
-            {
-                $buffer .= "\n";
-            }
-
-            $buffer .= "----------- end: " . $file['absolutePath'] . " -----------\n\n";
-
-            return $buffer;
-        }
-
-        /**
-         * 构建分组转换摘要
-         *
-         * @param array $groupFiles
-         *
-         * @return array
-         */
-        protected function buildTransformSummary(array $groupFiles): array
-        {
-            $raw            = 0;
-            $normalizedOnly = 0;
-            $compressed     = 0;
-
-            foreach ($groupFiles as $file)
-            {
-                if (($file['transformMode'] ?? '') === static::TRANSFORM_MODE_RAW)
-                {
-                    $raw++;
-                    continue;
-                }
-
-                if (($file['transformMode'] ?? '') === static::TRANSFORM_MODE_NORMALIZED)
-                {
-                    $normalizedOnly++;
-                    continue;
-                }
-
-                if (($file['transformMode'] ?? '') === static::TRANSFORM_MODE_COMPRESSED)
-                {
-                    $compressed++;
-                }
-            }
-
-            return [
-                'raw'             => $raw,
-                'normalized_only' => $normalizedOnly,
-                'compressed'      => $compressed,
-                'text'            => 'compressed=' . $compressed . ', normalized_only=' . $normalizedOnly . ', raw=' . $raw,
-            ];
-        }
-
-        /**
-         * 头部自身固定包装行估算
-         *
-         * @return int
-         */
-        protected function estimateHeaderWrapperLineCount(): int
-        {
-            return 10;
-        }
-
-        /**
-         * 判断路径是否在排除目录内
-         *
-         * @param string $path
-         * @param array  $excludeDirs
-         *
-         * @return bool
-         */
-        protected function isExcludedByDirs(string $path, array $excludeDirs): bool
-        {
-            $normalizedPath = $this->normalizePath($path);
-
-            foreach ($excludeDirs as $excludeDir)
-            {
-                $excludeDir = rtrim($this->normalizePath($excludeDir), '/');
-
-                if ($normalizedPath === $excludeDir)
-                {
-                    return true;
-                }
-
-                if (strpos($normalizedPath, $excludeDir . '/') === 0)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        /**
-         * 判断是否命中排除文件
-         *
-         * @param string $path
-         * @param array  $excludeFiles
-         *
-         * @return bool
-         */
-        protected function isExcludedFile(string $path, array $excludeFiles): bool
-        {
-            $normalizedPath = $this->normalizePath($path);
-
-            return in_array($normalizedPath, $excludeFiles, true);
-        }
-
-        /**
-         * 默认自动排除目录名判断
-         *
-         * @param string $path
-         *
-         * @return bool
-         */
-        protected function isAutoExcludedByDirName(string $path): bool
-        {
-            $normalizedPath = trim($this->normalizePath($path), '/');
-
-            if ($normalizedPath === '')
-            {
-                return false;
-            }
-
-            $segments = explode('/', $normalizedPath);
-
-            foreach ($segments as $segment)
-            {
-                if (in_array($segment, $this->defaultAutoExcludeDirNames, true))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        /**
-         * 判断文件是否命中排除扩展名
-         *
-         * @param string $filePath
-         * @param array  $excludeExtensions
-         *
-         * @return bool
-         */
-        protected function isExcludedByExtensions(string $filePath, array $excludeExtensions): bool
-        {
-            if (empty($excludeExtensions))
-            {
-                return false;
-            }
-
-            $extension = $this->getExtension($filePath);
-
-            return in_array($extension, $excludeExtensions, true);
-        }
-
-        /**
-         * 默认自动排除扩展名判断
-         *
-         * @param string $path
-         *
-         * @return bool
-         */
-        protected function isAutoExcludedByExtension(string $path): bool
-        {
-            $extension = $this->getExtension($path);
-
-            if ($extension === '')
-            {
-                return false;
-            }
-
-            return in_array($extension, $this->defaultAutoExcludeExtensions, true);
-        }
-
-        /**
-         * 判断是否命中文件名排除
-         *
-         * @param string $path
-         * @param array  $excludeFileNames
-         *
-         * @return bool
-         */
-        protected function isExcludedByFileName(string $path, array $excludeFileNames): bool
-        {
-            if (empty($excludeFileNames))
-            {
-                return false;
-            }
-
-            $fileName = strtolower(basename($path));
-
-            return in_array($fileName, $excludeFileNames, true);
-        }
-
-        /**
-         * 默认自动排除文件名判断
-         *
-         * @param string $path
-         *
-         * @return bool
-         */
-        protected function isAutoExcludedByFileName(string $path): bool
-        {
-            $fileName = strtolower(basename($path));
-
-            return in_array($fileName, $this->defaultAutoExcludeFileNames, true);
-        }
-
-        /**
-         * 判断是否命中模式排除
-         *
-         * 说明：
-         * - 同时对 basename(path) 和完整 normalized path 做匹配
-         * - 例如：
-         *   - *.min.js
-         *   - *.map
-         *   - /var/www/project/storage/*.log
-         *
-         * @param string $path
-         * @param array  $patterns
-         *
-         * @return bool
-         */
-        protected function isExcludedByPattern(string $path, array $patterns): bool
-        {
-            if (empty($patterns))
-            {
-                return false;
-            }
-
-            $normalizedPath = $this->normalizePath($path);
-            $baseName       = basename($normalizedPath);
-
-            foreach ($patterns as $pattern)
-            {
-                if (fnmatch($pattern, $baseName) || fnmatch($pattern, $normalizedPath))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        /**
-         * 默认自动排除模式判断
-         *
-         * @param string $path
-         *
-         * @return bool
-         */
-        protected function isAutoExcludedByPattern(string $path): bool
-        {
-            return $this->isExcludedByPattern($path, $this->defaultAutoExcludePatterns);
-        }
-
-        /**
-         * 判断路径是否匹配扩展名
-         *
-         * @param string       $filePath
-         * @param array|string $extensions
-         *
-         * @return bool
-         */
-        protected function matchesExtensions(string $filePath, $extensions): bool
-        {
-            if ($extensions === '*')
-            {
-                return true;
-            }
-
-            $extension = $this->getExtension($filePath);
-
-            return in_array($extension, $extensions, true);
-        }
-
-        /**
-         * 通过扩展名判断是否命中
-         *
-         * @param string       $extension
-         * @param array|string $extensions
-         *
-         * @return bool
-         */
-        protected function matchesExtensionsByExtension(string $extension, $extensions): bool
-        {
-            if ($extensions === '*')
-            {
-                return true;
-            }
-
-            return in_array(strtolower($extension), (array)$extensions, true);
-        }
-
-        /**
-         * 获取扩展名
-         *
-         * @param string $filePath
-         *
-         * @return string
-         */
-        protected function getExtension(string $filePath): string
-        {
-            $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
-
-            return $extension === '' ? '' : '.' . $extension;
-        }
-
-        /**
-         * 统一路径分隔符
+         * 规范化路径。
          *
          * @param string $path
          *
